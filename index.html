@@ -1,1 +1,109 @@
-<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kişisel Asistan</title><link rel="stylesheet" href="style.css"><main><h1>Kişisel Asistan</h1><p id="today"></p><p>Yerel kayıt · Görevler ve raporlar</p><section><h2>Görev ekle</h2><form id="add"><label>Görev <input name="title" required maxlength="120"></label><label>Alan <select name="area"><option>Matematik</option><option>Fizik</option><option>İngilizce</option><option>Keman</option><option>Üniversite</option><option>Asistan</option><option>Diğer</option></select></label><label>Tarih <input name="date" type="date" required></label><label>Başlangıç (isteğe bağlı) <input name="start" type="time"></label><label>Planlanan dakika <input name="plan" type="number" min="1" required value="45"></label><label>Ağırlık <input name="weight" type="number" min="1" max="10" required value="1"></label><button>Ekle</button></form></section><section><h2>Görevler</h2><label>Gün <input id="day" type="date"></label><div id="tasks"></div></section><section><h2>Rapor</h2><label>Dönem <select id="period"><option value="1">Seçili gün</option><option value="7">Seçili gün dahil son 7 gün</option></select></label><div id="report"></div></section><section><h2>Hafta sonu ve sessiz zaman</h2><form id="prefs"><label>Cumartesi / pazar plan notu <input name="weekend" placeholder="Kendi düzenin"></label><label>Sessiz başlangıç <input name="quietStart" type="time"></label><label>Sessiz bitiş <input name="quietEnd" type="time"></label><button>Tercihleri kaydet</button></form><p>Bu sürüm otomatik bildirim göndermez. Tercihler kayıt içindir.</p></section><section><h2>Yedek</h2><button id="export">JSON dışa aktar</button><label>Yedek içe aktar <input id="import" type="file" accept="application/json"></label><p id="msg" role="status"></p></section></main><script src="core.js"></script><script src="app.js"></script></html>
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <title>Personal Assistant — Academic Edition</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#" aria-label="Personal Assistant ana sayfa">
+        <span class="brand-mark">PA</span>
+        <span><strong>PERSONAL</strong><small>ACADEMIC EDITION</small></span>
+      </a>
+      <div class="nav-label">WORKSPACE</div>
+      <nav class="main-nav" aria-label="Ana menü">
+        <button class="nav-item active" data-view="dashboard"><span class="nav-icon">▦</span> Genel Bakış</button>
+        <button class="nav-item" data-view="tasks"><span class="nav-icon">☷</span> Görev Yönetimi</button>
+        <button class="nav-item" data-view="analytics"><span class="nav-icon">▥</span> Performans Analizi</button>
+        <button class="nav-item" data-view="preferences"><span class="nav-icon">⚙</span> Tercihler</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="local-status"><span class="status-dot"></span><span><strong>Yerel kayıt aktif</strong><small>Bu tarayıcıda saklanır</small></span></div>
+        <button id="themeToggle" class="theme-toggle" type="button"><span id="themeIcon">☼</span><span id="themeText">Açık temaya geç</span></button>
+        <div class="sidebar-version">PERSONAL ASSISTANT <span>V04 · ACADEMIC</span></div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div class="topbar-title"><span class="eyebrow" id="todayLabel">GÜNLÜK ÇALIŞMA ALANI</span><h1 id="pageTitle">Genel Bakış</h1></div>
+        <div class="topbar-right"><span class="date-chip" id="currentDate"></span><span class="avatar">S</span></div>
+      </header>
+
+      <section class="view active" id="view-dashboard">
+        <div class="welcome-row"><div><p class="eyebrow">ACADEMIC WORKSPACE</p><h2>Bugünün kontrol paneli</h2><p class="muted">Planını, gerçekleşen çalışmanı ve doğrulanmış ilerlemeni tek yerde takip et.</p></div><button class="primary-btn" id="quickAdd">＋ Görev oluştur</button></div>
+        <div class="stat-grid">
+          <article class="stat-card"><div class="stat-top"><span>Bugünkü görev</span><span class="stat-icon">▤</span></div><strong id="statTotal">0</strong><small>Seçili gündeki kayıt</small></article>
+          <article class="stat-card"><div class="stat-top"><span>Tamamlanan</span><span class="stat-icon">✓</span></div><strong id="statCompleted">0</strong><small id="statCompletedSub">0 görev tamamlandı</small></article>
+          <article class="stat-card"><div class="stat-top"><span>Planlanan süre</span><span class="stat-icon">◷</span></div><strong id="statPlanned">0 dk</strong><small id="statActual">Gerçekleşen: 0 dk</small></article>
+          <article class="stat-card"><div class="stat-top"><span>Doğrulanmış kanıt</span><span class="stat-icon">◇</span></div><strong id="statEvidence">0</strong><small>İlerleme kayıtları</small></article>
+        </div>
+        <div class="content-grid">
+          <article class="panel task-panel"><div class="panel-heading"><div><p class="eyebrow">DAILY PLAN</p><h3>Günün görevleri</h3></div><button class="text-btn" data-go="tasks">Tüm görevler →</button></div><div id="dashboardTasks" class="dashboard-task-list"></div></article>
+          <article class="panel performance-panel"><div class="panel-heading"><div><p class="eyebrow">PERFORMANCE MODEL</p><h3>Bağımsız ölçütler</h3></div><span class="subtle-tag">Birleşik puan yok</span></div><div class="metric-list">
+            <div class="metric-row"><span><i class="metric-dot blue"></i>Consistency</span><strong id="dashConsistency">Veri yok</strong></div>
+            <div class="metric-row"><span><i class="metric-dot green"></i>Completion</span><strong id="dashCompletion">Veri yok</strong></div>
+            <div class="metric-row"><span><i class="metric-dot amber"></i>Progress</span><strong id="dashProgress">Veri yok</strong></div>
+            <div class="metric-row"><span><i class="metric-dot violet"></i>Quality</span><strong id="dashQuality">Veri yok</strong></div>
+          </div><p class="panel-note">Ölçütler ayrı hesaplanır. Eksik veri, başarısızlık olarak yorumlanmaz.</p></article>
+        </div>
+        <div class="bottom-grid">
+          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">RECORD INTEGRITY</p><h3>Veri güvenilirliği</h3></div></div><div class="integrity-row"><span class="integrity-mark verified">✓</span><div><strong>Verified</strong><small>Kanıtı doğrulanmış kayıt</small></div><b id="verifiedCount">0</b></div><div class="integrity-row"><span class="integrity-mark recorded">•</span><div><strong>Recorded</strong><small>Kaydedilmiş, doğrulanmamış bilgi</small></div><b id="recordedCount">0</b></div><div class="integrity-row"><span class="integrity-mark estimated">~</span><div><strong>Estimated</strong><small>Tahmini veya eksik ölçüm</small></div><b id="estimatedCount">0</b></div></article>
+          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">SYSTEM NOTE</p><h3>Kayıt ve yedekleme</h3></div></div><p class="muted">Kayıtlar bu cihazın tarayıcısında tutulur. Tarayıcı verileri silinirse kayıtlar kaybolabilir.</p><div class="button-row"><button class="secondary-btn" id="exportDashboard">JSON yedeği indir</button><button class="text-btn" data-go="preferences">Yedekleri yönet →</button></div></article>
+        </div>
+      </section>
+
+      <section class="view" id="view-tasks">
+        <div class="section-intro"><div><p class="eyebrow">TASK MANAGEMENT</p><h2>Görev yönetimi</h2><p class="muted">Planlanan işi ve gerçekleşen sonucu ayrı kaydet.</p></div></div>
+        <div class="panel task-create-panel" id="createTaskPanel"><div class="panel-heading"><div><p class="eyebrow">NEW RECORD</p><h3>Yeni görev</h3></div></div>
+          <form id="addForm" class="task-form">
+            <label class="field wide">Görev adı<input name="title" required maxlength="120" placeholder="Örn. Fonksiyonlarda bileşke fonksiyon"></label>
+            <label class="field">Alan<select name="area"><option>Matematik</option><option>Fizik</option><option>İngilizce</option><option>Keman</option><option>Üniversite</option><option>Asistan</option><option>Diğer</option></select></label>
+            <label class="field">Tarih<input name="date" type="date" required></label>
+            <label class="field">Başlangıç saati<input name="start" type="time"></label>
+            <label class="field">Planlanan dakika<input name="plan" type="number" min="1" required value="45"></label>
+            <label class="field">Ağırlık (1–10)<input name="weight" type="number" min="1" max="10" required value="1"></label>
+            <div class="form-actions"><button class="primary-btn" type="submit">Görevi kaydet</button><span class="field-hint">Görev kaydı oluşturulduktan sonra gerçekleşen verileri ekleyebilirsin.</span></div>
+          </form>
+        </div>
+        <div class="panel"><div class="panel-heading filter-heading"><div><p class="eyebrow">TASK REGISTER</p><h3>Görev kayıtları</h3></div><div class="filter-controls"><input id="taskDate" type="date" aria-label="Görev tarihi"><select id="areaFilter" aria-label="Alana göre filtre"><option value="">Tüm alanlar</option><option>Matematik</option><option>Fizik</option><option>İngilizce</option><option>Keman</option><option>Üniversite</option><option>Asistan</option><option>Diğer</option></select><input id="taskSearch" type="search" placeholder="Görev ara..." aria-label="Görev ara"></div></div><div id="taskList" class="task-list"></div></div>
+      </section>
+
+      <section class="view" id="view-analytics">
+        <div class="section-intro"><div><p class="eyebrow">PERFORMANCE ANALYTICS</p><h2>Performans analizi</h2><p class="muted">Dört ölçüt ayrı raporlanır; veri kapsamı her zaman görünür tutulur.</p></div><label class="period-control">Rapor dönemi<select id="reportPeriod"><option value="7">Son 7 gün</option><option value="30">Son 30 gün</option><option value="all">Tüm kayıtlar</option></select></label></div>
+        <div class="analytics-grid">
+          <article class="analysis-card"><span class="analysis-index">01</span><p class="eyebrow">CONSISTENCY</p><h3>Düzenlilik</h3><strong id="anaConsistency">Veri yok</strong><p>Gerçek çalışma süresi, planlanan sürenin en az %50'sine ulaşan kayıtlar üzerinden değerlendirilir.</p></article>
+          <article class="analysis-card"><span class="analysis-index">02</span><p class="eyebrow">COMPLETION</p><h3>Tamamlama</h3><strong id="anaCompletion">Veri yok</strong><p>Durumu bilinen görevlerin ağırlıkları kullanılır. Bilinmeyen durumlar paydadan ayrı tutulur.</p></article>
+          <article class="analysis-card"><span class="analysis-index">03</span><p class="eyebrow">PROGRESS</p><h3>İlerleme</h3><strong id="anaProgress">Veri yok</strong><p>Yalnızca kanıtı girilmiş ve doğrulanmış gelişim kayıtları sayılır.</p></article>
+          <article class="analysis-card"><span class="analysis-index">04</span><p class="eyebrow">QUALITY</p><h3>Kalite</h3><strong id="anaQuality">Veri yok</strong><p>1–5 arası öz değerlendirme ortalamasıdır; bağımsız bir ölçüm olarak gösterilir.</p></article>
+        </div>
+        <div class="panel report-detail"><div class="panel-heading"><div><p class="eyebrow">DATA COVERAGE</p><h3>Rapor kapsamı</h3></div></div><div class="coverage-grid"><div><small>Toplam görev</small><strong id="coverageTotal">0</strong></div><div><small>Durumu bilinmeyen</small><strong id="coverageUnknown">0</strong></div><div><small>Çalışma süresi girilmiş</small><strong id="coverageMinutes">0</strong></div><div><small>Kalite puanı girilmiş</small><strong id="coverageQuality">0</strong></div></div><p class="panel-note">“Veri yok” ifadesi sıfır performans anlamına gelmez; ilgili ölçüt için yeterli kayıt bulunmadığını gösterir.</p></div>
+      </section>
+
+      <section class="view" id="view-preferences">
+        <div class="section-intro"><div><p class="eyebrow">SYSTEM CONFIGURATION</p><h2>Tercihler ve veri yönetimi</h2><p class="muted">Günlük düzenini, sessiz zaman aralığını ve yedeklerini yönet.</p></div></div>
+        <div class="settings-grid">
+          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">SCHEDULE PREFERENCES</p><h3>Çalışma düzeni</h3></div></div><form id="prefsForm" class="settings-form">
+            <label class="field">Hafta sonu plan notu<input name="weekend" placeholder="Hafta sonu için özel düzen"></label>
+            <div class="two-fields"><label class="field">Sessiz zaman başlangıcı<input name="quietStart" type="time"></label><label class="field">Sessiz zaman bitişi<input name="quietEnd" type="time"></label></div>
+            <label class="field">Hatırlatma sıklığı<select name="frequency"><option value="daily_weekly">Günlük ve haftalık</option><option value="daily">Yalnızca günlük</option><option value="weekly">Yalnızca haftalık</option><option value="off">Kapalı</option></select></label>
+            <label class="field">Hatırlatma zamanı<select name="timing"><option value="flexible">Esnek</option><option value="fixed">Belirli saat</option></select></label>
+            <label class="field">Hatırlatma kapsamı<select name="scope"><option value="all">Tüm görevler</option><option value="priority">Öncelikli görevler</option></select></label>
+            <label class="field">Hafta sonu düzeni<select name="weekendMode"><option value="custom">Özel plan</option><option value="normal">Normal plan</option><option value="off">Planlama yok</option></select></label>
+            <label class="field">Bildirim ayrıntısı<select name="notificationStyle"><option value="detailed">Ayrıntılı</option><option value="brief">Kısa</option></select></label>
+            <button class="primary-btn" type="submit">Tercihleri kaydet</button>
+          </form><p class="notice">Not: Bu web sürümü şu anda otomatik veya arka plan bildirimi göndermez. Bu alanlar tercih kaydıdır; bildirim altyapısı ayrıca geliştirilmelidir.</p></article>
+          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">DATA MANAGEMENT</p><h3>Yedekleme ve geri yükleme</h3></div></div><p class="muted">JSON yedeği görevlerini ve tercihlerini içerir. Düzenli olarak kendi cihazına indir.</p><div class="backup-actions"><button class="primary-btn" id="exportBtn">↓ JSON yedeği indir</button><label class="secondary-btn file-button">↑ JSON yedeği içe aktar<input id="importFile" type="file" accept="application/json"></label></div><div class="storage-info"><span class="status-dot"></span><div><strong>Yerel depolama</strong><small>Veriler bu tarayıcıda tutulur; başka cihazlarla eşitlenmez.</small></div></div><p id="message" class="message" role="status">Sistem hazır.</p></article>
+        </div>
+      </section>
+      <footer class="main-footer"><span>PERSONAL ASSISTANT · ACADEMIC EDITION</span><span>Veri kaynağı: yerel tarayıcı kaydı</span></footer>
+    </main>
+  </div>
+  <script src="core.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
