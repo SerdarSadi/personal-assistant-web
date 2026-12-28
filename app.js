@@ -1,203 +1,30 @@
-(()=> {
 'use strict';
-const $=s=>document.querySelector(s);
-const key='assistant-local-v1';
-const defaultPrefs={weekend:'',quietStart:'',quietEnd:'',frequency:'daily_weekly',timing:'flexible',scope:'all',weekendMode:'custom',notificationStyle:'detailed',theme:'dark'};
-let state={tasks:[],prefs:{...defaultPrefs}};
-const today=Core.localDate();
-let selectedView='dashboard';
-
-function say(text){const m=$('#message');if(m)m.textContent=text;}
-function load(){
-  try{
-    const raw=localStorage.getItem(key);
-    if(raw){
-      const parsed=JSON.parse(raw);
-      if(!Array.isArray(parsed.tasks)||!parsed.tasks.every(Core.valid))throw new Error('Invalid task data');
-      state={tasks:parsed.tasks,prefs:{...defaultPrefs,...(parsed.prefs||{})}};
-    }
-  }catch(e){say('Kayıt okunamadı. Önceki JSON yedeğini içe aktarabilirsin.');}
-}
-function save(){
-  try{localStorage.setItem(key,JSON.stringify(state));say('Değişiklikler bu tarayıcıya kaydedildi.');}
-  catch(e){say('Yerel kayıt başarısız. JSON yedeği indirerek verilerini koru.');}
-}
-function el(tag,text,className){
-  const n=document.createElement(tag);
-  if(text!==undefined)n.textContent=text;
-  if(className)n.className=className;
-  return n;
-}
-function dateLabel(value){
-  if(!value)return '';
-  const d=new Date(value+'T12:00:00');
-  return d.toLocaleDateString('tr-TR',{day:'numeric',month:'long',year:'numeric'});
-}
-function activeTasks(){return state.tasks.filter(t=>!t.archived);}
-function tasksForDate(date){return activeTasks().filter(t=>t.date===date).sort((a,b)=>(a.start||'').localeCompare(b.start||''));}
-function applyTheme(){
-  document.documentElement.dataset.theme=state.prefs.theme==='light'?'light':'dark';
-  $('#themeIcon').textContent=state.prefs.theme==='light'?'◐':'☼';
-  $('#themeText').textContent=state.prefs.theme==='light'?'Koyu temaya geç':'Açık temaya geç';
-}
-function go(view){
-  selectedView=view;
-  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+view));
-  document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
-  const titles={dashboard:'Genel Bakış',tasks:'Görev Yönetimi',analytics:'Performans Analizi',preferences:'Tercihler'};
-  $('#pageTitle').textContent=titles[view]||'Genel Bakış';
-  $('#todayLabel').textContent=view==='dashboard'?'GÜNLÜK ÇALIŞMA ALANI':'PERSONAL ASSISTANT · V04';
-  if(view==='tasks')renderTasks();
-  if(view==='analytics')renderAnalytics();
-}
-function metricValue(id,value){$(id).textContent=value;}
-function renderDashboard(){
-  const dayTasks=tasksForDate(today);
-  const done=dayTasks.filter(t=>t.done===true).length;
-  const planned=dayTasks.reduce((n,t)=>n+t.plan,0);
-  const actual=dayTasks.reduce((n,t)=>n+(t.minutes||0),0);
-  const report=Core.report(dayTasks);
-  metricValue('#statTotal',dayTasks.length);
-  metricValue('#statCompleted',done);
-  metricValue('#statCompletedSub',`${done} / ${dayTasks.length} görev tamamlandı`);
-  metricValue('#statPlanned',`${planned} dk`);
-  metricValue('#statActual',`Gerçekleşen: ${actual} dk`);
-  metricValue('#statEvidence',report.verifiedCount);
-  metricValue('#dashConsistency',report.consistency);
-  metricValue('#dashCompletion',report.completion);
-  metricValue('#dashProgress',report.progress);
-  metricValue('#dashQuality',report.quality);
-  metricValue('#verifiedCount',report.verifiedCount);
-  metricValue('#recordedCount',report.recordedCount);
-  metricValue('#estimatedCount',report.estimatedCount);
-  const list=$('#dashboardTasks');list.replaceChildren();
-  if(!dayTasks.length)list.append(el('div','Bugün için kayıtlı görev yok. “Görev oluştur” ile başlayabilirsin.','empty-state'));
-  dayTasks.slice(0,5).forEach(t=>{
-    const row=el('div',undefined,'mini-task'+(t.done===true?' done':''));
-    row.append(el('span',undefined,'mini-task-mark'));
-    const main=el('div',undefined,'mini-task-main');
-    main.append(el('strong',t.title),el('small',`${t.area} · ${t.start||'Saat belirtilmedi'} · ${t.plan} dk`));
-    row.append(main,el('span',t.done===true?'Tamamlandı':t.done===false?'Açık':'Bekliyor','mini-task-status'));
-    list.append(row);
-  });
-}
-function field(parent,label,type,value,opts={}){
-  const wrap=el('label',undefined,'field');
-  wrap.append(el('span',label));
-  let input;
-  if(type==='select'){
-    input=el('select');
-    opts.options.forEach(([v,l])=>{const o=el('option',l);o.value=v;input.append(o);});
-  }else{
-    input=el('input');input.type=type;
-    if(type==='checkbox')input.checked=!!value;
-    else if(value!==null&&value!==undefined)input.value=value;
-  }
-  if(type!=='checkbox')input.value=value===null||value===undefined?'':String(value);
-  if(opts.min!==undefined)input.min=opts.min;
-  if(opts.max!==undefined)input.max=opts.max;
-  wrap.append(input);parent.append(wrap);return input;
-}
-function renderTasks(){
-  const date=$('#taskDate').value||today;
-  const area=$('#areaFilter').value;
-  const search=$('#taskSearch').value.trim().toLocaleLowerCase('tr-TR');
-  const list=$('#taskList');list.replaceChildren();
-  const tasks=activeTasks().filter(t=>(!date||t.date===date)&&(!area||t.area===area)&&(!search||t.title.toLocaleLowerCase('tr-TR').includes(search))).sort((a,b)=>(a.start||'').localeCompare(b.start||''));
-  if(!tasks.length){list.append(el('div','Bu filtrelerle eşleşen görev bulunamadı.','empty-state'));return;}
-  tasks.forEach(t=>{
-    const card=el('article',undefined,'task-card');
-    const head=el('div',undefined,'task-card-head');
-    const info=el('div');info.append(el('h4',t.title),el('p',`${t.area} · ${dateLabel(t.date)} · ${t.start||'Saat belirtilmedi'} · Plan ${t.plan} dk · Ağırlık ${t.weight}`));
-    head.append(info,el('span',t.done===true?'Tamamlandı':t.done===false?'Tamamlanmadı':'Durum bilinmiyor','task-badge'));card.append(head);
-    const fields=el('div',undefined,'task-fields');
-    const done=field(fields,'Tamamlanma durumu','select',t.done===null?'':String(t.done),{options:[['','Bilinmiyor'],['true','Tamamlandı'],['false','Tamamlanmadı']]});
-    const minutes=field(fields,'Gerçek süre (dk)','number',t.minutes,{min:0});
-    const ontime=field(fields,'Zamanında mı?','select',t.ontime===null?'':String(t.ontime),{options:[['','Bilinmiyor'],['true','Evet'],['false','Hayır']]});
-    const quality=field(fields,'Kalite (1–5)','number',t.quality,{min:1,max:5});
-    const evidence=field(fields,'Gelişim kanıtı','text',t.evidence);
-    const verifiedWrap=el('label',undefined,'check-field');const verified=el('input');verified.type='checkbox';verified.checked=!!t.verified;verifiedWrap.append(verified,el('span','Kanıt doğrulandı'));fields.append(verifiedWrap);
-    card.append(fields);
-    const actions=el('div',undefined,'task-card-actions');
-    const update=el('button','Değişiklikleri kaydet','small-btn');
-    update.onclick=()=>{
-      const next={...t,done:done.value===''?null:done.value==='true',minutes:minutes.value===''?null:Number(minutes.value),ontime:ontime.value===''?null:ontime.value==='true',quality:quality.value===''?null:Number(quality.value),evidence:evidence.value.trim(),verified:verified.checked};
-      if(!Core.valid(next)){say('Alanları kontrol et: süre 0 veya daha büyük, kalite 1–5 arasında tam sayı olmalı.');return;}
-      if(next.ontime!==null&&next.done!==true){say('Zamanında tamamlama bilgisi yalnızca tamamlanmış görev için girilebilir.');return;}
-      Object.assign(t,next);save();renderTasks();renderDashboard();renderAnalytics();
-    };
-    const archive=el('button','Kaydı arşivle','small-btn danger');
-    archive.onclick=()=>{if(confirm('Bu görev arşivlensin mi? Raporlardan çıkarılacak, kayıt verisi korunacak.')){t.archived=true;save();renderTasks();renderDashboard();renderAnalytics();}};
-    actions.append(update,archive);card.append(actions);list.append(card);
-  });
-}
-function reportTasks(){
-  const period=$('#reportPeriod').value;
-  const tasks=activeTasks();
-  if(period==='all')return tasks;
-  const end=today,start=Core.shift(end,1-Number(period));
-  return tasks.filter(t=>t.date>=start&&t.date<=end);
-}
-function renderAnalytics(){
-  const tasks=reportTasks(),r=Core.report(tasks);
-  metricValue('#anaConsistency',r.consistency);
-  metricValue('#anaCompletion',r.completion);
-  metricValue('#anaProgress',r.progress);
-  metricValue('#anaQuality',r.quality);
-  metricValue('#coverageTotal',r.total);
-  metricValue('#coverageUnknown',r.unknown);
-  metricValue('#coverageMinutes',r.timedCount);
-  metricValue('#coverageQuality',r.qualityCount);
-}
-function fillPrefs(){
-  const f=$('#prefsForm');
-  Object.keys(defaultPrefs).forEach(k=>{if(f.elements[k])f.elements[k].value=state.prefs[k]??defaultPrefs[k];});
-}
-function exportData(){
-  const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});
-  const url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download='personal-assistant-backup.json';a.click();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);say('JSON yedeği indirildi.');
-}
-function importData(file){
-  if(!file)return;
-  const reader=new FileReader();
-  reader.onload=()=>{
-    try{
-      const parsed=JSON.parse(reader.result);
-      if(!Array.isArray(parsed.tasks)||!parsed.tasks.every(Core.valid)||!parsed.prefs||typeof parsed.prefs!=='object')throw new Error('Invalid backup');
-      if(!confirm('Mevcut kayıtlar içe aktarılan yedekle değiştirilsin mi? Önce mevcut verinin yedeğini indirmen önerilir.'))return;
-      state={tasks:parsed.tasks,prefs:{...defaultPrefs,...parsed.prefs}};
-      save();fillPrefs();applyTheme();renderDashboard();renderTasks();renderAnalytics();say('Yedek başarıyla içe aktarıldı.');
-    }catch(e){say('Yedek geçersiz. Mevcut kayıtlar değiştirilmedi.');}
-    finally{$('#importFile').value='';}
-  };
-  reader.readAsText(file);
-}
-function init(){
-  load();
-  $('#currentDate').textContent=dateLabel(today);
-  $('#addForm').elements.date.value=today;
-  $('#taskDate').value=today;
-  fillPrefs();applyTheme();
-  document.querySelectorAll('.nav-item').forEach(b=>b.addEventListener('click',()=>go(b.dataset.view)));
-  document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.go)));
-  $('#quickAdd').onclick=()=>{go('tasks');$('#createTaskPanel').scrollIntoView({behavior:'smooth',block:'start'});$('#addForm').elements.title.focus();};
-  $('#themeToggle').onclick=()=>{state.prefs.theme=state.prefs.theme==='light'?'dark':'light';save();applyTheme();};
-  $('#addForm').onsubmit=e=>{
-    e.preventDefault();const f=new FormData(e.target);
-    const task={title:String(f.get('title')).trim(),area:f.get('area'),date:f.get('date'),start:f.get('start'),plan:Number(f.get('plan')),weight:Number(f.get('weight')),done:null,minutes:null,ontime:null,quality:null,evidence:'',verified:false};
-    if(!Core.valid(task)){say('Görev bilgilerini kontrol et.');return;}
-    state.tasks.push(task);save();e.target.reset();e.target.elements.date.value=today;e.target.elements.plan.value=45;e.target.elements.weight.value=1;$('#taskDate').value=task.date;renderTasks();renderDashboard();renderAnalytics();say('Yeni görev kaydedildi.');
-  };
-  ['taskDate','areaFilter','taskSearch'].forEach(id=>$('#'+id).addEventListener(id==='taskSearch'?'input':'change',renderTasks));
-  $('#reportPeriod').onchange=renderAnalytics;
-  $('#prefsForm').onsubmit=e=>{
-    e.preventDefault();const form=new FormData(e.target);
-    state.prefs={...state.prefs,...Object.fromEntries(form.entries())};save();say('Tercihler kaydedildi.');
-  };
-  $('#exportBtn').onclick=exportData;$('#exportDashboard').onclick=exportData;
-  $('#importFile').onchange=e=>importData(e.target.files[0]);
-  renderDashboard();renderTasks();renderAnalytics();
-}
-init();
-})();
+const $=s=>document.querySelector(s), STORE='personal-assistant-v04', OLD_STORE='assistant-local-v1';
+const today=Core.localDate();let state={version:4,tasks:[],prefs:{weekend:'',quietStart:'',quietEnd:''},progress:{baseline:null,verified:null,retention:null},theme:'light'};let toastTimer;
+function notify(text){const t=$('#toast');t.textContent=text;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2600)}
+function safeRead(){try{const raw=localStorage.getItem(STORE);if(raw){const parsed=JSON.parse(raw);if(Core.validateState(parsed))return parsed;throw Error('V04 kayıt yapısı geçersiz')}const old=localStorage.getItem(OLD_STORE);if(old){const migrated=Core.migrate(JSON.parse(old));if(migrated){localStorage.setItem(STORE,JSON.stringify(migrated));return migrated}}}catch(e){notify('Kayıt okunamadı. Yedek dosyanı kontrol et.')}return state}
+state=safeRead();
+function save(){try{localStorage.setItem(STORE,JSON.stringify(state));return true}catch(e){notify('Tarayıcı kaydı başarısız. JSON yedeği al.');return false}}
+function fmt(v,d=0){return v===null||!Number.isFinite(v)?'—':`${v.toFixed(d)}%`}
+function dateLabel(s){if(!s)return '';const d=new Date(s+'T12:00:00');return d.toLocaleDateString('tr-TR',{day:'numeric',month:'short',year:'numeric'})}
+function setView(name){document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+name));document.querySelectorAll('.nav-link').forEach(b=>b.classList.toggle('active',b.dataset.view===name));const titles={dashboard:['PERSONAL MANAGEMENT','Genel Bakış'],tasks:['TASK MANAGEMENT','Görev Yönetimi'],analytics:['MEASUREMENT & REVIEW','Performans ve Raporlar'],settings:['PREFERENCES & DATA','Sistem Ayarları']};$('#pageEyebrow').textContent=titles[name][0];$('#pageTitle').textContent=titles[name][1];$('#sidebar').classList.remove('open');if(name==='analytics')renderAnalytics();if(name==='tasks')renderTasks()}
+document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.view)));document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.go)));$('#menuToggle').onclick=()=>$('#sidebar').classList.toggle('open');
+function selectedTasks(date){return state.tasks.filter(t=>t.date===date)}
+function renderDashboard(){const day=$('#dashboardDate').value,ts=selectedTasks(day),r=Core.report(ts);$('#statTotal').textContent=ts.length;$('#statDone').textContent=ts.filter(t=>t.done===true).length;$('#statPlanned').innerHTML=`${r.plannedMinutes} <small>dk</small>`;$('#statCompletion').textContent=fmt(r.completion);$('#dashConsistency').textContent=fmt(r.consistency);$('#dashOntime').textContent=fmt(r.ontime);$('#dashQuality').textContent=r.quality===null?'Veri yok':`${r.quality.toFixed(1)}/100`;
+ const notice=$('#consistencyNotice');notice.classList.toggle('warning',r.consistency!==null&&r.consistency<50);notice.textContent=r.consistency===null?'Tutarlılık uyarısı için yeterli veri bulunmuyor.':r.consistency<50?`Tutarlılık %50 eşiğinin altında (${r.consistency.toFixed(0)}%). Otomatik plan değişikliği yapılmaz; insan değerlendirmesi gerekir.`:`Tutarlılık %${r.consistency.toFixed(0)}. %50 eşiği karşılandı.`;
+ const list=$('#dashboardTasks');list.replaceChildren();if(!ts.length){list.innerHTML='<div class="empty-state">Bu gün için görev yok. Hızlı işlem alanından görev ekleyebilirsin.</div>'}else ts.sort((a,b)=>(a.start||'').localeCompare(b.start||'')).slice(0,6).forEach(t=>{const row=document.createElement('div');row.className='compact-task'+(t.done===true?' done':'');const dot=document.createElement('span');dot.className='task-indicator';const info=document.createElement('div');const title=document.createElement('strong');title.textContent=t.title;const meta=document.createElement('small');meta.textContent=`${t.area} · ${t.start||'Saat belirtilmedi'} · ${t.plan} dk`;info.append(title,meta);const status=document.createElement('span');status.className='task-state';status.textContent=t.done===true?'Tamamlandı':t.done===false?'Tamamlanmadı':'Planlandı';row.append(dot,info,status);list.append(row)})}
+function taskField(label,name,value,type='number',attrs={}){const l=document.createElement('label');l.className='field';l.textContent=label;const i=document.createElement('input');i.type=type;i.name=name;i.value=value??'';Object.entries(attrs).forEach(([k,v])=>i.setAttribute(k,v));l.append(i);return l}
+function taskSelect(label,name,value,opts){const l=document.createElement('label');l.className='field';l.textContent=label;const s=document.createElement('select');s.name=name;opts.forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;s.append(o)});s.value=value??'';l.append(s);return l}
+function renderTasks(){const day=$('#taskDate').value;const ts=selectedTasks(day).sort((a,b)=>(a.start||'').localeCompare(b.start||''));$('#taskCount').textContent=`${ts.length} kayıt`;const root=$('#taskList');root.replaceChildren();if(!ts.length){root.innerHTML='<section class="panel empty-state">Seçilen tarihte görev bulunmuyor.</section>';return}ts.forEach(t=>{const card=document.createElement('article');card.className='task-card';const head=document.createElement('div');head.className='task-card-head';const titlebox=document.createElement('div');const h=document.createElement('h4');h.textContent=t.title;const meta=document.createElement('div');meta.className='task-meta';meta.textContent=`${t.area} · ${t.start||'Saat yok'} · ${t.plan} dk · ağırlık ${t.weight}`;titlebox.append(h,meta);const actions=document.createElement('div');actions.className='task-actions';const del=document.createElement('button');del.className='mini-button';del.textContent='Sil';del.onclick=()=>{if(confirm('Bu görev silinsin mi?')){state.tasks=state.tasks.filter(x=>x.id!==t.id);save();renderAll();notify('Görev silindi.')}};actions.append(del);head.append(titlebox,actions);const grid=document.createElement('div');grid.className='task-edit-grid';const status=taskSelect('Durum','done',t.done===null?'':String(t.done),[['','Bilinmiyor'],['true','Tamamlandı'],['false','Tamamlanmadı']]);const minutes=taskField('Gerçekleşen dakika','minutes',t.minutes,'number',{min:'0'});const ontime=taskSelect('Zamanında mı?','ontime',t.ontime===null?'':String(t.ontime),[['','Bilinmiyor'],['true','Evet'],['false','Hayır']]);const evidence=taskField('Gelişim kanıtı','evidence',t.evidence,'text');grid.append(status,minutes,ontime,evidence);[['R · Kural','R',t.R],['E · Kanıt','E',t.E],['P · Performans','P',t.P],['H · İnsan değerlendirmesi','H',t.H]].forEach(([label,key,val])=>grid.append(taskField(label,key,val,'number',{min:'0',max:'100',placeholder:'0–100'})));const suitable=document.createElement('label');suitable.className='task-check';const check=document.createElement('input');check.type='checkbox';check.checked=t.suitable;suitable.append(check,document.createTextNode('Tutarlılık hesabına dahil'));const verified=document.createElement('label');verified.className='task-check';const vcheck=document.createElement('input');vcheck.type='checkbox';vcheck.checked=t.verified;verified.append(vcheck,document.createTextNode('Kanıt doğrulandı'));grid.append(suitable,verified);const saveBtn=document.createElement('button');saveBtn.className='button button-primary';saveBtn.textContent='Kaydı güncelle';saveBtn.onclick=()=>{const get=n=>grid.querySelector(`[name="${n}"]`);const val=n=>get(n).value===''?null:Number(get(n).value);const updated={...t,done:get('done').value===''?null:get('done').value==='true',minutes:val('minutes'),ontime:get('ontime').value===''?null:get('ontime').value==='true',evidence:get('evidence').value,verified:vcheck.checked,suitable:check.checked,R:val('R'),E:val('E'),P:val('P'),H:val('H')};if(updated.ontime!==null&&updated.done!==true){notify('Zamanında bilgisi için görev tamamlandı olmalı.');return}if(!Core.validTask(updated)){notify('Girilen değerleri kontrol et. Puanlar 0–100 arasında olmalı.');return}Object.assign(t,updated);save();renderAll();notify('Görev kaydı güncellendi.')};card.append(head,grid,saveBtn);root.append(card)})}
+function renderAnalytics(){const end=$('#reportDate').value,n=Number($('#reportPeriod').value),start=Core.shift(end,1-n),ts=state.tasks.filter(t=>t.date>=start&&t.date<=end),r=Core.report(ts);const put=(id,v)=>$(id).textContent=v;put('#metricConsistency',fmt(r.consistency));put('#metricConsistencyDetail',r.consistency===null?'Veri yok':`${r.completedSuitable}/${r.suitableCount} uygun görev tamamlandı`);put('#metricCompletion',fmt(r.completion));put('#metricCompletionDetail',r.knownCount?`${r.knownCount} görevin durumu biliniyor`:'Veri yok');put('#metricOntime',fmt(r.ontime));put('#metricOntimeDetail',r.ontimeCount?`${r.ontimeCount} tamamlanmış görev değerlendirildi`:'Veri yok');put('#metricQuality',r.quality===null?'—':`${r.quality.toFixed(1)}/100`);put('#metricQualityDetail',r.qualityCount?`${r.qualityCount} görevde dört bileşen de girildi`:'Dört bileşeni girilmiş görev yok');const ps=Core.progressScore(state.progress);put('#progressScore',ps===null?'Veri yok':`${ps.toFixed(1)} / 100`);$('#baselineScore').value=state.progress.baseline??'';$('#verifiedScore').value=state.progress.verified??'';$('#retentionScore').value=state.progress.retention??'';const note=$('#reviewNotice');note.classList.toggle('warning',r.consistency!==null&&r.consistency<50);note.textContent=r.consistency===null?'Tutarlılık değerlendirmesi için uygun görev kaydı bulunmuyor.':r.consistency<50?`DİKKAT: Tutarlılık %${r.consistency.toFixed(1)}. %50 eşiği altında. Sistem otomatik program değişikliği yapmaz; önce insan değerlendirmesi gerekir.`:`Tutarlılık %${r.consistency.toFixed(1)}. Eşik karşılandı. Bu sonuç tek başına otomatik plan değişikliği başlatmaz.`}
+function renderPrefs(){for(const k of ['weekend','quietStart','quietEnd'])$('#preferences').elements[k].value=state.prefs[k]||''}
+function renderAll(){renderDashboard();renderTasks();renderAnalytics();renderPrefs()}
+$('#quickAdd').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);const t=Core.normalizeTask({title:f.get('title'),area:f.get('area'),date:$('#dashboardDate').value,plan:Number(f.get('plan')),weight:1,start:'',suitable:true});if(!Core.validTask(t)){notify('Görev bilgilerini kontrol et.');return}state.tasks.push(t);save();e.target.reset();e.target.elements.plan.value=45;renderAll();notify('Görev eklendi.')};
+$('#addTask').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);const t=Core.normalizeTask({title:f.get('title'),area:f.get('area'),date:f.get('date'),start:f.get('start'),plan:Number(f.get('plan')),weight:Number(f.get('weight')),suitable:f.has('suitable')});if(!Core.validTask(t)){notify('Görev bilgilerini kontrol et.');return}state.tasks.push(t);save();$('#taskDate').value=t.date;$('#dashboardDate').value=t.date;e.target.reset();e.target.elements.date.value=t.date;e.target.elements.plan.value=45;e.target.elements.weight.value=1;e.target.elements.suitable.checked=true;renderAll();$('#taskMessage').textContent='Görev kaydedildi.';notify('Görev kaydedildi.')};
+$('#dashboardDate').onchange=()=>{ $('#taskDate').value=$('#dashboardDate').value;renderAll()};$('#taskDate').onchange=renderTasks;$('#reportDate').onchange=renderAnalytics;$('#reportPeriod').onchange=renderAnalytics;
+$('#preferences').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);state.prefs={weekend:f.get('weekend')||'',quietStart:f.get('quietStart')||'',quietEnd:f.get('quietEnd')||''};save();$('#preferencesMessage').textContent='Tercihler kaydedildi.';notify('Tercihler kaydedildi.')};
+$('#saveProgress').onclick=()=>{const val=id=>$(id).value===''?null:Number($(id).value);const p={baseline:val('#baselineScore'),verified:val('#verifiedScore'),retention:val('#retentionScore')};if(!Object.values(p).every(v=>v===null||Number.isFinite(v)&&v>=0&&v<=100)){notify('Puanlar 0–100 arasında olmalı.');return}state.progress=p;save();renderAnalytics();notify('Gelişim verisi kaydedildi.')};
+$('#exportData').onclick=()=>{const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`personal-assistant-backup-${today}.json`;a.click();URL.revokeObjectURL(url);$('#backupMessage').textContent='JSON yedeği oluşturuldu.'};
+$('#importData').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const parsed=JSON.parse(await file.text());if(!Core.validateState(parsed))throw Error('invalid');if(!confirm('İçe aktarma mevcut V04 kayıtlarının yerini alacak. Devam edilsin mi?'))return;state=parsed;save();renderAll();$('#backupMessage').textContent='Yedek başarıyla geri yüklendi.';notify('Yedek geri yüklendi.')}catch(err){$('#backupMessage').textContent='Dosya geçersiz; mevcut kayıtlar korunmuştur.'}finally{e.target.value=''}};
+$('#themeToggle').onclick=()=>{state.theme=state.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=state.theme;save()};document.documentElement.dataset.theme=state.theme;
+$('#headerDate').textContent=new Date().toLocaleDateString('tr-TR',{weekday:'short',day:'numeric',month:'short'});$('#dashboardDate').value=today;$('#taskDate').value=today;$('#reportDate').value=today;$('#addTask').elements.date.value=today;renderAll();

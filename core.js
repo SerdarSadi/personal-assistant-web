@@ -1,46 +1,20 @@
 (function(root){
-  function localDate(d=new Date()){
-    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-  }
-  function shift(s,n){
-    const d=new Date(s+'T12:00:00');
-    d.setDate(d.getDate()+n);
-    return localDate(d);
-  }
-  function valid(t){
-    return !!(t && typeof t.title==='string' && t.title.trim() &&
-      /^\d{4}-\d{2}-\d{2}$/.test(t.date) &&
-      Number.isFinite(t.plan) && t.plan>0 &&
-      Number.isFinite(t.weight) && t.weight>0 &&
-      (t.done===null || typeof t.done==='boolean') &&
-      (t.minutes===null || Number.isFinite(t.minutes) && t.minutes>=0) &&
-      (t.ontime===null || typeof t.ontime==='boolean') &&
-      (t.quality===null || Number.isInteger(t.quality) && t.quality>=1 && t.quality<=5) &&
-      typeof t.evidence==='string' && typeof t.verified==='boolean');
-  }
-  function report(tasks){
-    const timed=tasks.filter(t=>t.minutes!==null);
-    const known=tasks.filter(t=>t.done!==null);
-    const quality=tasks.filter(t=>t.quality!==null);
-    const evidence=tasks.filter(t=>t.verified && t.evidence.trim());
-    const sum=(arr,fn)=>arr.reduce((n,t)=>n+fn(t),0);
-    const knownWeight=sum(known,t=>t.weight);
-    return {
-      consistency:timed.length ? `${timed.filter(t=>t.minutes>=t.plan*.5).length}/${timed.length} kayıt %50 eşiğinde` : 'Veri yok',
-      completion:known.length && knownWeight ? `${Math.round(100*sum(known,t=>t.done?t.weight:0)/knownWeight)}%` : 'Veri yok',
-      progress:evidence.length ? `${evidence.length} doğrulanmış kanıt kaydı` : 'Doğrulanmış kanıt yok',
-      quality:quality.length ? `${(sum(quality,t=>t.quality)/quality.length).toFixed(1)}/5` : 'Veri yok',
-      ontime:tasks.filter(t=>t.ontime!==null).length ? `${tasks.filter(t=>t.ontime===true).length}/${tasks.filter(t=>t.ontime!==null).length} zamanında` : 'Veri yok',
-      unknown:tasks.length-known.length,
-      total:tasks.length,
-      timedCount:timed.length,
-      qualityCount:quality.length,
-      verifiedCount:evidence.length,
-      recordedCount:tasks.filter(t=>t.evidence.trim() && !t.verified).length,
-      estimatedCount:tasks.filter(t=>t.minutes===null || t.done===null || t.quality===null).length
-    };
-  }
-  const api={localDate,shift,valid,report};
-  if(typeof module!=='undefined' && module.exports) module.exports=api;
-  else root.Core=api;
+  'use strict';
+  const QUALITY_WEIGHTS={R:.20,E:.30,P:.30,H:.20};
+  const PROGRESS_WEIGHTS={baseline:.40,verified:.35,retention:.25};
+  const dateKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  function localDate(d=new Date()){return dateKey(d)}
+  function shift(date,n){const d=new Date(date+'T12:00:00');d.setDate(d.getDate()+n);return localDate(d)}
+  function numberOrNull(v){return v===null||v===undefined||v===''?null:Number(v)}
+  function scoreValid(v){return v===null||(Number.isFinite(v)&&v>=0&&v<=100)}
+  function normalizeTask(t){return {id:String(t.id||('task-'+Date.now()+'-'+Math.random().toString(16).slice(2))),title:String(t.title||'').trim(),area:String(t.area||'Diğer'),date:String(t.date||localDate()),start:String(t.start||''),plan:Number(t.plan),weight:Number(t.weight||1),suitable:t.suitable!==false,done:t.done===true?true:t.done===false?false:null,minutes:numberOrNull(t.minutes),ontime:t.ontime===true?true:t.ontime===false?false:null,evidence:String(t.evidence||''),verified:!!t.verified,R:numberOrNull(t.R),E:numberOrNull(t.E),P:numberOrNull(t.P),H:numberOrNull(t.H)}}
+  function validTask(t){return !!t&&typeof t.title==='string'&&t.title.trim().length>0&&/^\d{4}-\d{2}-\d{2}$/.test(t.date)&&Number.isFinite(t.plan)&&t.plan>0&&t.plan<=1440&&Number.isFinite(t.weight)&&t.weight>=1&&t.weight<=10&&(t.done===null||typeof t.done==='boolean')&&(t.ontime===null||typeof t.ontime==='boolean')&&(t.minutes===null||Number.isFinite(t.minutes)&&t.minutes>=0)&&typeof t.suitable==='boolean'&&typeof t.evidence==='string'&&typeof t.verified==='boolean'&&['R','E','P','H'].every(k=>scoreValid(t[k]===undefined?null:t[k]))}
+  function qualityScore(t){if(!['R','E','P','H'].every(k=>Number.isFinite(t[k])))return null;return t.R*.20+t.E*.30+t.P*.30+t.H*.20}
+  function weightedCompletion(tasks){const known=tasks.filter(t=>t.done!==null);if(!known.length)return null;const den=known.reduce((s,t)=>s+t.weight,0);return den?100*known.reduce((s,t)=>s+(t.done?t.weight:0),0)/den:null}
+  function report(tasks){const suitable=tasks.filter(t=>t.suitable);const completedSuitable=suitable.filter(t=>t.done===true);const doneKnown=tasks.filter(t=>t.done!==null);const ontime=tasks.filter(t=>t.done===true&&t.ontime!==null);const qualities=tasks.map(qualityScore).filter(Number.isFinite);const completion=weightedCompletion(tasks);const consistency=suitable.length?100*completedSuitable.length/suitable.length:null;const ontimeRate=ontime.length?100*ontime.filter(t=>t.ontime===true).length/ontime.length:null;const quality=qualities.length?qualities.reduce((a,b)=>a+b,0)/qualities.length:null;return {consistency,completion,ontime:ontimeRate,quality,suitableCount:suitable.length,completedSuitable:completedSuitable.length,knownCount:doneKnown.length,ontimeCount:ontime.length,qualityCount:qualities.length,unknownCount:tasks.length-doneKnown.length,taskCount:tasks.length,plannedMinutes:tasks.reduce((s,t)=>s+t.plan,0),completedCount:tasks.filter(t=>t.done===true).length}}
+  function progressScore(p){if(!p||!['baseline','verified','retention'].every(k=>Number.isFinite(p[k])&&p[k]>=0&&p[k]<=100))return null;return p.baseline*.40+p.verified*.35+p.retention*.25}
+  function migrate(old){if(!old||!Array.isArray(old.tasks))return null;return {version:4,tasks:old.tasks.map(t=>normalizeTask({...t,suitable:true})),prefs:{weekend:old.prefs?.weekend||'',quietStart:old.prefs?.quietStart||'',quietEnd:old.prefs?.quietEnd||''},progress:{baseline:null,verified:null,retention:null},theme:'light'}}
+  function validateState(s){return !!s&&Array.isArray(s.tasks)&&s.tasks.every(validTask)&&s.prefs&&typeof s.prefs==='object'&&s.progress&&['baseline','verified','retention'].every(k=>scoreValid(s.progress[k]??null))}
+  const api={localDate,shift,normalizeTask,validTask,report,qualityScore,progressScore,migrate,validateState,QUALITY_WEIGHTS,PROGRESS_WEIGHTS};
+  if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Core=api;
 })(globalThis);
